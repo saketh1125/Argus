@@ -1,15 +1,35 @@
-# 🛡 CodeSentinel
+# Argus
 
-**Autonomous Multi-Agent Bug Analysis & Fix Proposal System** — Go 1.24.
+**Code review in Go, from a suspicious line to a proposed patch.** Argus runs concurrent analyses, combines duplicate findings and checks whether a proposed edit still matches the source it was written for. The command-line tool and dashboard use the name **CodeSentinel**.
 
-CodeSentinel analyzes repository source, produces evidence-backed candidate fixes,
-and reports validation and publication status in a local dashboard. Validation is
-available only through a configured isolated provider; the current build keeps
-validation and live GitHub writes disabled and fails closed.
+## Run the three-file example
 
-It is built from the locked PRD (`01_PRD.md`) and System Design (`02_System_Design.md`).
+With Go 1.24 or later, run these commands from the repository root. The example uses local mock adapters and needs no API keys.
 
----
+```sh
+go run . --mock --repo ./testdata/sample-repo --no-dashboard
+go test ./agents
+```
+
+In the [bundled example](testdata/sample-repo), the run reports **3 issues, 2 demoted fixes and 0 pull requests**. The summary URL is a mock record. The useful part of the example is the decision to hold back a candidate when isolated validation is unavailable.
+
+## Follow a finding
+
+```mermaid
+flowchart LR
+  A[Source files] --> B[Locate code]
+  B --> C[Parallel analysis]
+  C --> D[Merge findings]
+  D --> E[Propose edits]
+  E --> F[Check edits]
+  F --> G[Review report]
+```
+
+| Question | Where to look |
+| --- | --- |
+| What source evidence supports a finding? | [Analyst](agents/analyst.go) and [evidence tests](agents/analyst_test.go) |
+| How do concurrent reports become a single issue? | [Aggregator](agents/aggregator.go) and [deduplication tests](agents/aggregator_test.go) |
+| What happens if the target changes or validation cannot run? | [Validator](agents/validator.go) and [validation tests](agents/validator_test.go) |
 
 ## Safe offline analysis mode
 
@@ -25,7 +45,7 @@ unavailable rather than replaced with a host executor:
 | Code sandbox | Disabled pending provider verification | **unavailable**; no repository command runs |
 | GitHub | Live repository pipeline is currently gated; production writes are refused before HTTP | in-memory recorder with synthetic PR/issue URLs |
 
-`FORCE_MOCK=true go run . --repo ./testdata/sample-repo --no-dashboard` exercises
+`go run . --mock --repo ./testdata/sample-repo --no-dashboard` exercises
 credential-free analysis. Since isolated validation is unavailable, candidate
 fixes are demoted and are not eligible for publication. Synthetic URLs from the
 mock GitHub adapter do not represent real GitHub writes. Adding credentials does
@@ -69,9 +89,9 @@ contracts between the pipeline and its adapters.
 
 ---
 
-## Design decisions & deviations from the doc
+## Implementation notes
 
-The PRD/Design name specific libraries (go-github, go-diff, Qdrant Go SDK, Templ,
+The [requirements](01_PRD.md) and [design](02_System_Design.md) name specific libraries (go-github, go-diff, Qdrant Go SDK, Templ,
 tree-sitter). The current Go implementation uses the standard library for the
 core pipeline and keeps unavailable safety-critical integrations disabled. It
 has no CGO or code-generation requirement:
@@ -92,7 +112,7 @@ has no CGO or code-generation requirement:
   Ollama → Jina → Gemini → hash-embedding; the first three are live embedding
   adapters when configured.
 
-Why: zero dependency churn, an always-green build, and a true single binary. The
+The
 interfaces are unchanged, so reviewed SDKs can be added behind the same
 contracts. The rate limiter, evidence enforcement, and severity/confidence
 gating are implemented. Full isolated repository-context validation and
@@ -106,10 +126,10 @@ Prereqs: Go 1.24. Optional for *live* local embeddings/vector search: Docker
 (Qdrant) and Ollama (`nomic-embed-text`).
 
 ```bash
-# Offline analysis against the bundled sample; unavailable validation demotes fixes:
-FORCE_MOCK=true go run . --repo ./testdata/sample-repo --no-dashboard
+# Offline analysis against the bundled sample; unavailable validation demotes fixes
+go run . --mock --repo ./testdata/sample-repo --no-dashboard
 
-# Optional local embedding/vector services:
+# Optional local embedding/vector services
 docker run -d -p 6333:6333 qdrant/qdrant
 ollama serve & ollama pull nomic-embed-text
 go run . --repo ./testdata/sample-repo
